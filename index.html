@@ -103,8 +103,8 @@ body.short #title h1.logo{width:230px}
 #loading p{z-index:1;font:italic 700 .85rem system-ui;letter-spacing:2px;text-transform:uppercase;color:#ffd5d9;text-align:center;padding:0 20px}
 #loading .road{position:absolute;left:-25%;right:-25%;bottom:0;height:40%;transform:perspective(260px) rotateX(58deg);transform-origin:bottom;background:linear-gradient(90deg,#0000 30%,#ff1f35 30.4%,#0000 31%,#0000 69%,#ff1f35 69.6%,#0000 70%),repeating-linear-gradient(#ffffffd0 0 26px,#0000 26px 80px) center/8px 100% no-repeat;animation:road .35s linear infinite;opacity:.7}
 @keyframes road{to{background-position:0 0,center 80px}}
-#loading b{position:absolute;height:2px;width:30%;left:-35%;background:linear-gradient(90deg,#0000,#ff4256,#fff);animation:streak 1.3s linear infinite}
-#loading b:nth-of-type(1){top:16%}#loading b:nth-of-type(2){top:30%;animation-delay:.5s}#loading b:nth-of-type(3){top:68%;animation-delay:.9s}
+#loading>b{position:absolute;height:2px;width:30%;left:-35%;background:linear-gradient(90deg,#0000,#ff4256,#fff);animation:streak 1.3s linear infinite}
+#loading>b:nth-of-type(1){top:16%}#loading>b:nth-of-type(2){top:30%;animation-delay:.5s}#loading>b:nth-of-type(3){top:68%;animation-delay:.9s}
 @keyframes streak{to{transform:translateX(480%)}}
 /* Phone: steer by touching either side; drift and nitro pedals on the right. */
 @media(pointer:coarse){
@@ -125,11 +125,22 @@ body.short #title h1.logo{width:230px}
 #nos.on .fill{animation:burn .25s ease-in-out infinite alternate}
 @keyframes burn{to{filter:drop-shadow(0 0 12px var(--c)) brightness(1.5)}}
 #hud svg#nos{fill:none;height:auto;width:min(380px,44%);filter:none}#hud #nos text{fill:#fff}
+/* Studio signature: lines open, the small words settle, then RCD lands and catches the light. */
+#loading .by{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 34px}
+#loading .by::before,#loading .by::after{content:"";position:absolute;left:0;right:0;height:1px;background:linear-gradient(90deg,#0000,#ff1f35,#fff,#ff1f35,#0000);animation:byline .9s .5s cubic-bezier(.2,.8,.2,1) both}
+#loading .by::before{top:0}#loading .by::after{bottom:0}
+@keyframes byline{from{transform:scaleX(0);opacity:0}}
+#loading .by span{font:600 .62rem system-ui;letter-spacing:.55em;margin-right:-.55em;text-transform:uppercase;color:#c9a9ae;animation:byword 1s .8s cubic-bezier(.2,.8,.2,1) both}
+@keyframes byword{from{letter-spacing:1.6em;opacity:0;filter:blur(6px)}}
+#loading .by b{position:static;width:auto;height:auto;left:auto;font:italic 900 1.7rem system-ui;letter-spacing:.22em;margin-right:-.22em;color:transparent;background:linear-gradient(105deg,#c4c9d1 30%,#fff 45%,#ff4256 52%,#c4c9d1 66%) 100% 0/300% 100%;-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 0 10px #ff1f35aa);animation:byland .7s 1.3s cubic-bezier(.2,1.6,.4,1) both,byshine 1.3s 2s ease-in-out both}
+@keyframes byland{from{opacity:0;transform:scale(2.6);filter:blur(10px)}}
+@keyframes byshine{from{background-position:100% 0}to{background-position:0 0}}
+body.short #loading{gap:8px}body.short #loading .by{padding:3px 30px}body.short #loading .by b{font-size:1.3rem}
 :root{color-scheme:dark;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
 </style>
 </head>
 <body>
-<div id="loading" role="status" aria-label="Loading Broken Tracks"><b></b><b></b><b></b><div class="road"></div><div class="logo"></div><div class="track"><i></i></div><p>Starting engines</p></div>
+<div id="loading" role="status" aria-label="Loading Broken Tracks"><b></b><b></b><b></b><div class="road"></div><div class="logo"></div><div class="track"><i></i></div><p>Starting engines</p><div class="by"><span>Made by</span><b data-text="RCD">RCD</b></div></div>
 <canvas id="game" aria-label="3D game view"></canvas>
 <main id="title">
   <h1 class="logo">Broken Tracks</h1>
@@ -2409,7 +2420,7 @@ BT.loadCar = async function () {
   const timer = setInterval(() => {
     const ready = !document.getElementById("play").hidden, failed = !document.getElementById("retry").hidden || /unavailable/.test(document.getElementById("status").textContent);
     const age = Date.now() - began;
-    shown = ready && age > 2400 ? 1 : Math.min(.92, shown + (.95 - shown) * .05);
+    shown = ready && age > 3600 ? 1 : Math.min(.92, shown + (.95 - shown) * .05);
     bar.style.transform = "scaleX(" + shown + ")";
     if (age > n * 1600) tip.textContent = tips[n++ % tips.length];
     if (shown === 1 || failed) {

@@ -1248,7 +1248,24 @@ BT.buildCar = function (spec) {
       aF += F; aR += R; yaw += F*b - R*a;
       s.slip = Math.max(s.slip, Math.abs(angle));
     });
+    const wasAir = s.air;
     s.air = contacts === 0;
+    if (s.air) {
+      if (!wasAir) s.pr *= .2;            // leave the ramp without tumbling
+      s.fall = Math.max(0, -s.vy);
+      // The nose follows the flight path: up on the way out, down on the way in.
+      const aim = clamp(Math.atan2(s.vy, Math.max(8, Math.abs(v))), -.22, .24);
+      s.pr += (aim - s.pitch) * 16 * dt; s.pr *= Math.exp(-4 * dt); s.qr -= s.roll * 12 * dt;
+    } else if (wasAir && s.fall > 1.5) {
+      // Touchdown: the suspension squats, a little speed is scrubbed off and the camera jolts.
+      s.impact = s.fall; s.squatV = s.fall * .3;
+      const keep = 1 - Math.min(.07, s.fall * .007);
+      s.vx *= keep; s.vz *= keep;
+      s.shake = Math.max(s.shake, Math.min(.7, s.fall * .045));
+      s.fall = 0;
+    }
+    s.squatV += (-230 * s.squat - 14 * s.squatV) * dt;
+    s.squat = clamp(s.squat + s.squatV * dt, -.035, .09);
     const drag = v * (s.air ? .005 : c.gas || c.brake ? .02 : .12);
     s.vx += (fx*(aF - drag) + rx*aR) * dt; s.vz += (fz*(aF - drag) + rz*aR) * dt;
     if (!s.air && BT.lift) s.vz += (BT.lift(s.d + 2) - BT.lift(s.d - 2)) / 4 * G * dt;
@@ -1260,7 +1277,8 @@ BT.buildCar = function (spec) {
     if (v > 8) s.r = clamp(s.r, -1.8, 1.8);
     s.h += s.r * dt;
     // Suspension: acceleration shifts weight through the springs.
-    s.vy += (lift - G) * dt; s.y += s.vy * dt;
+    s.vy += (lift - (contacts ? G : s.vy > 0 ? 16 : 21)) * dt; s.y += s.vy * dt;
+    if (contacts && s.y < -.12 && BT.ground(s.d, clamp(s.x, -12.4, 12.4)) === 0) { s.y = -.12; s.vy = Math.max(0, s.vy); }
     s.pr += (tp + aF*CG) / 1.8 * dt; s.qr += (tq - aR*CG) / .9 * dt;
     s.pr *= Math.exp(-(s.air ? .8 : 3) * dt); s.qr *= Math.exp(-(s.air ? 2 : 3) * dt);
     s.pitch = clamp(s.pitch + s.pr*dt, -.45, .45); s.roll = clamp(s.roll + s.qr*dt, -.35, .35);
@@ -1305,7 +1323,7 @@ BT.buildCar = function (spec) {
   }
 
   BT.drive = function (s, k, dt, spec = BT.cars[0]) {
-    if (s.r === undefined) Object.assign(s, { r: 0, pitch: 0, roll: 0, pr: 0, qr: 0, delta: 0, shake: 0, g: [], left: 0 });
+    if (s.r === undefined) Object.assign(s, { r: 0, pitch: 0, roll: 0, pr: 0, qr: 0, squat: 0, squatV: 0, fall: 0, impact: 0, delta: 0, shake: 0, g: [], left: 0 });
     const down = (...c) => c.some(x => k[x]) ? 1 : 0;
     const c = { gas: down("KeyW","ArrowUp"), brake: down("KeyS","ArrowDown"), hand: down("Space"), steer: down("KeyA","ArrowLeft") - down("KeyD","ArrowRight") };
     // One press starts nitro and it stays on. Brake or drift cancels it.
@@ -1425,9 +1443,16 @@ BT.buildModes = function (scene) {
           } else { s.x += s.x > r.x ? 0.15 : -0.15; s.vx *= 0.995; s.vz *= 0.995; }
         }
         if (near > 0) place++;
-        const p = BT.at(d, r.x); r.y = Math.max(y, (r.y || 0) - 7*dt); r.model.car.position.set(p.x, p.y + r.y, p.z); const lean = Math.max(-.12, Math.min(.12, (target - r.x) * .03));
+        const p = BT.at(d, r.x); // Opponents fly off ramps in an arc too.
+        if (dt > 0) {
+          r.vy = (r.vy || 0) - 18 * dt;
+          let next = (r.y || 0) + r.vy * dt;
+          if (next <= y) { r.vy = Math.max(0, Math.min(8, (y - (r.y || 0)) / dt)); next = y; }
+          r.y = next;
+        }
+        r.model.car.position.set(p.x, p.y + r.y, p.z); const lean = Math.max(-.12, Math.min(.12, (target - r.x) * .03));
         r.model.car.rotation.order = "YXZ";
-        r.model.car.rotation.set(Math.atan((BT.lift(d + 2) - BT.lift(d - 2)) / 4), p.yaw - lean, BT.bank(d));
+        r.model.car.rotation.set(Math.max(-.22, Math.min(.24, Math.atan((r.vy || 0) / Math.max(8, r.v)))), p.yaw - lean, BT.bank(d));
         r.fire = (r.fire || 0) + ((r.boost ? 1 : 0) - (r.fire || 0)) * Math.min(1, dt * 6);
         BT.nitroFlames(r.model, r.fire, 1, r.dist * .05);
         BT.animateWheels(r.model, dt, { speed: r.v, steer: BT.bend(d, d + 12) * .6 - lean * 2, air: y > .05 && BT.ground(d, r.x) === null });
@@ -1501,23 +1526,60 @@ BT.buildPickups = function (scene) {
   return update;
 };
 
-// Floor pan, diffuser, axles, suspension arms and exhausts for the underside.
+// Underside. The model's own floor is at 0.13 m, so every part sits just below it.
 BT.underside = function (body) {
-  const m = (color, metal, rough) => new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough });
-  const carbon = m(0x0b0c0f, .2, .8), steel = m(0x3a3f46, .8, .5), red = m(0xc01c2c, .6, .35);
+  const m = (color, metal, rough, map) => new THREE.MeshStandardMaterial({ color, map: map || null, metalness: metal, roughness: rough });
+  const panel = BT.texture(256, 512, c => {
+    c.fillStyle = "#15171b"; c.fillRect(0, 0, 256, 512);
+    for (let y = 0; y < 512; y += 6) for (let x = 0; x < 256; x += 6) { c.fillStyle = (x + y) % 12 ? "#24272d" : "#0c0d10"; c.fillRect(x, y, 6, 3); }
+    c.strokeStyle = "#5a616b"; c.lineWidth = 3;
+    for (const [x, y, w, h] of [[20,16,216,120],[40,150,176,170],[20,336,216,160]]) {
+      c.strokeRect(x, y, w, h);
+      c.fillStyle = "#b9c0c9"; for (const [bx, by] of [[x+8,y+8],[x+w-8,y+8],[x+8,y+h-8],[x+w-8,y+h-8],[x+w/2,y+8]]) { c.beginPath(); c.arc(bx, by, 3.5, 0, 7); c.fill(); }
+    }
+    c.fillStyle = "#050506"; for (let i = 0; i < 6; i++) { c.fillRect(54, 52 + i*11, 56, 5); c.fillRect(146, 52 + i*11, 56, 5); }
+  });
+  const carbon = m(0xffffff, .35, .55, panel), steel = m(0xaab2bb, .9, .35), dark = m(0x23262b, .7, .5),
+        burnt = m(0x8a6f55, .9, .4), red = m(0xc4182c, .5, .35), alloy = m(0x6f767f, .85, .45);
   const add = (geo, mat, x, y, z) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); o.castShadow = true; body.add(o); return o; };
   const box = (w, h, l) => new THREE.BoxGeometry(w, h, l), tube = (r, l) => new THREE.CylinderGeometry(r, r, l, 14);
-  add(box(1.3, .08, 3.9), carbon, 0, .29, .05);
-  add(box(1.7, .06, .5), carbon, 0, .27, -1.9);
-  for (const x of [-.45, -.15, .15, .45]) add(box(.04, .16, .7), carbon, x, .24, 1.82).rotation.x = -.18;
-  for (const z of [-1.2, 1.4]) {
-    add(tube(.06, 1.5), steel, 0, .36, z).rotation.z = Math.PI/2;
-    for (const x of [-.45, .45]) for (const k of [-1, 1]) add(box(.6, .05, .08), steel, x, .27, z + k*.22).rotation.y = k*x*.8;
-    for (const x of [-.55, .55]) add(tube(.09, .34), red, x, .43, z);
+  const pipe = (points, r, mat) => add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(...p))), 32, r, 8), mat, 0, 0, 0);
+  add(box(1.2, .012, 4), carbon, 0, .122, 0);
+  add(box(1.75, .012, 1.5), carbon, 0, .121, .1);
+  add(box(1.7, .025, .34), dark, 0, .11, -1.95);
+  // Gearbox with cooling ribs, engine sump and drive tunnel.
+  add(box(.5, .05, .62), alloy, 0, .098, .95);
+  for (let i = 0; i < 7; i++) add(box(.54, .02, .025), steel, 0, .074, .7 + i*.083);
+  add(tube(.13, .05), dark, 0, .095, 1.45);
+  add(tube(.038, 1.9), steel, 0, .098, -.25).rotation.x = Math.PI/2;
+  for (const k of [-1, 1]) {
+    // Exhaust: heat-stained header into a muffler, then twin tail pipes.
+    pipe([[k*.12,.1,.62],[k*.32,.085,.95],[k*.38,.085,1.4],[k*.3,.09,1.82]], .034, burnt);
+    pipe([[k*.3,.09,1.9],[k*.28,.11,2.12],[k*.28,.2,2.24]], .042, steel);
+    add(tube(.075, .34), alloy, k*.3, .095, 1.84).rotation.x = Math.PI/2;
+    pipe([[k*.3,.11,-1.7],[k*.46,.1,-.9],[k*.46,.1,.5]], .016, steel);
+    add(box(.34, .03, .5), dark, k*.56, .1, .15);
+    for (let i = 0; i < 8; i++) add(box(.32, .012, .018), steel, k*.56, .082, -.06 + i*.06);
   }
-  add(box(.6, .16, .8), steel, 0, .28, .95);
-  add(tube(.07, 2.2), steel, 0, .24, -.1).rotation.x = Math.PI/2;
-  for (const x of [-.28, .28]) { add(tube(.08, 1.3), steel, x, .25, 1.55).rotation.x = Math.PI/2; add(tube(.12, .2), steel, x, .4, 2.04).rotation.x = Math.PI/2; }
+  for (const z of [-1.2, 1.4]) {
+    add(box(.55, .045, .2), dark, 0, .098, z);
+    for (const k of [-1, 1]) {
+      add(tube(.026, .46), steel, k*.43, .1, z).rotation.z = Math.PI/2;                 // drive shaft
+      add(tube(.055, .1), dark, k*.27, .1, z).rotation.z = Math.PI/2;
+      add(tube(.05, .09), dark, k*.6, .1, z).rotation.z = Math.PI/2;
+      for (const off of [-.3, .3]) pipe([[k*.2,.095,z+off*.35],[k*.64,.09,z+off*.04]], .024, alloy);   // wishbone
+      pipe([[k*.3,.075,z+.17],[k*.62,.08,z+.17]], .012, steel);
+      // Coil-over spring and damper.
+      const coil = [];
+      for (let i = 0; i <= 64; i++) { const t = i/64, a = t * Math.PI * 14; coil.push([k*(.24 + t*.34), .09 + Math.sin(a)*.035, z - .2 + Math.cos(a)*.035]); }
+      pipe(coil, .009, red);
+      add(tube(.016, .4), steel, k*.41, .09, z - .2).rotation.z = Math.PI/2;
+      add(tube(.24, .035), alloy, k*.58, .38, z).rotation.z = Math.PI/2;                 // brake disc
+      add(box(.07, .12, .2), red, k*.57, .24, z + .15);
+    }
+  }
+  // Rear diffuser strakes.
+  for (const x of [-.55, -.18, .18, .55]) add(box(.025, .075, .5), dark, x, .09, 1.95).rotation.x = -.1;
 };
 
 // Wheel animation shared by the player and opponents.
@@ -2211,6 +2273,9 @@ BT.start = function () {
     if (model.tail) model.tail.color.set(keys.KeyS || keys.ArrowDown ? 0xff6a70 : 0xd4001a);
     model.wheel.rotation.z = (s.delta || 0) * 4;
     model.body.visible = !cockpit;
+    model.body.position.y = -(s.squat || 0);
+    if (s.impact > 12 && mode === "race") trail.burst({ x: c.position.x, y: c.position.y - .7, z: c.position.z });
+    s.impact = 0;
     model.cockpit.visible = cockpit;
     const fx = -Math.sin(h), fz = -Math.cos(h);
     if (cockpit) {
@@ -2221,7 +2286,7 @@ BT.start = function () {
       const jump = (s.airTime || 0) > .3;
       if (jump && !flying) side = -side;
       flying = jump;
-      const angle = h + (jump ? side * 1.15 : 0), far = jump ? 9.5 : s.boost ? 6.4 : 8, high = jump ? 2.4 : s.boost ? 2.5 : 3.4;
+      const angle = h + (jump ? side * 1.15 : 0), far = jump ? 9.5 : s.boost ? 6.4 : 8, high = jump ? .9 : s.boost ? 2.5 : 3.4;
       eye.lerp({ x: Math.sin(angle) * far, y: high, z: Math.cos(angle) * far }, 1 - Math.exp(-(jump ? 4 : 7) * dt));
       camera.position.set(p.x + eye.x, (Math.max(s.y, -2) + p.y) + eye.y, z + eye.z);
       camera.lookAt(p.x + fx * 5, (s.y + p.y) + 1, z + fz * 5);

@@ -136,6 +136,27 @@ body.short #title h1.logo{width:230px}
 @keyframes byland{from{opacity:0;transform:scale(2.6);filter:blur(10px)}}
 @keyframes byshine{from{background-position:100% 0}to{background-position:0 0}}
 body.short #loading{gap:8px}body.short #loading .by{padding:3px 30px}body.short #loading .by b{font-size:1.3rem}
+/* AAA lobby: angled menu plates, light sweeps, driver and car cards. */
+#title{background:linear-gradient(100deg,#0d0103f2,#1a0208a8 28%,#0000 50%),linear-gradient(0deg,#050002cc,#0000 30%);counter-reset:menu}
+#title::before{content:"";position:absolute;inset:0;pointer-events:none;background:repeating-linear-gradient(0deg,#0000 0 3px,#ffffff06 3px 4px),radial-gradient(ellipse at 65% 45%,#0000 45%,#000b)}
+.screen,#title h1{position:relative;z-index:1}
+.screen[data-screen=home]>button:not([hidden]){position:relative;overflow:hidden;counter-increment:menu;border-left-width:8px;clip-path:polygon(0 0,100% 0,calc(100% - 18px) 100%,0 100%);letter-spacing:2px;padding-left:52px}
+.screen[data-screen=home]>button::before{content:"0" counter(menu);position:absolute;left:14px;top:50%;transform:translateY(-50%);font-size:.7rem;color:#ff8a93}
+.screen button.big,#play{position:relative;overflow:hidden}
+#play::after,.screen button.big::after{content:"";position:absolute;top:0;bottom:0;width:45px;left:-70px;background:linear-gradient(90deg,#0000,#ffffffa0,#0000);transform:skewX(-25deg);animation:sweep 2.6s ease-in-out infinite}
+@keyframes sweep{55%,100%{left:120%}}
+.screen[data-screen=home] #play{font-size:1.6rem;padding-top:16px;padding-bottom:16px;box-shadow:0 0 30px #ff1f3599}
+.screen[data-screen=home] #play::before{content:"▸▸";color:#fff}
+#status{display:none}
+#profile,#card{position:absolute;right:22px;z-index:1;display:none;flex-direction:column;align-items:flex-end;padding:8px 16px 8px 34px;font-style:italic;text-transform:uppercase;background:linear-gradient(270deg,#1a0208f0,#1a020800);border-right:5px solid #ff1f35;pointer-events:none;animation:slidein .6s .25s backwards}
+#title[data-at=home] #profile,#title[data-at=home] #card,#title[data-at=garage] #card{display:flex}
+#profile{top:18px}#card{bottom:20px}
+#profile span,#card span{font-size:.65rem;letter-spacing:4px;color:#ff8a93}
+#profile b{font-size:1.5rem;color:#ffd24a}#card b{font-size:2rem;line-height:1;text-shadow:0 0 18px #ff1f35}
+#profile em,#card em{font-size:.7rem;letter-spacing:2px;color:#d9c3c7}
+@keyframes slidein{from{opacity:0;transform:translateX(60px)}}
+body.short .screen[data-screen=home] #play{font-size:1.2rem;padding-top:9px;padding-bottom:9px}
+body.short #card b{font-size:1.3rem}body.short #profile b{font-size:1.1rem}body.short #profile,body.short #card{padding-top:4px;padding-bottom:4px}
 :root{color-scheme:dark;padding:env(safe-area-inset-top,0px) 0 env(safe-area-inset-bottom,0px)}
 </style>
 </head>
@@ -143,6 +164,8 @@ body.short #loading{gap:8px}body.short #loading .by{padding:3px 30px}body.short 
 <div id="loading" role="status" aria-label="Loading Broken Tracks"><b></b><b></b><b></b><div class="road"></div><div class="logo"></div><div class="track"><i></i></div><p>Starting engines</p><div class="by"><span>Made by</span><b data-text="RCD">RCD</b></div></div>
 <canvas id="game" aria-label="3D game view"></canvas>
 <main id="title">
+  <div id="profile"><span>Driver</span><b id="cardStars"></b><em id="cardDone"></em></div>
+  <div id="card"><span>Your car</span><b id="cardCar"></b><em>Drag to rotate</em></div>
   <h1 class="logo">Broken Tracks</h1>
   <section class="screen" data-screen="home">
     <button id="play" class="big" hidden>▶ Play game</button>
@@ -715,12 +738,244 @@ BT.maps.desert = {
 };
 </script>
 <script>
+// Ridged mountains with a per-pixel rock, forest and snow surface.
+(function () {
+  const hash = (x, y) => { const n = Math.sin(x*127.1 + y*311.7) * 43758.5453; return n - Math.floor(n); };
+  const noise = (x, y) => {
+    const i = Math.floor(x), j = Math.floor(y), u = (x-i)*(x-i)*(3 - 2*(x-i)), v = (y-j)*(y-j)*(3 - 2*(y-j));
+    return (hash(i,j)*(1-u) + hash(i+1,j)*u)*(1-v) + (hash(i,j+1)*(1-u) + hash(i+1,j+1)*u)*v;
+  };
+  // Folding the noise gives sharp crests and gullies instead of smooth lumps.
+  const ridged = (x, y) => { let sum = 0, amp = .5; for (let o = 0; o < 5; o++) { const r = 1 - Math.abs(noise(x, y)*2 - 1); sum += r*r*amp; x = x*2.1 + 7.3; y = y*2.1 + 1.9; amp *= .5; } return sum; };
+  BT.peakData = function (radius, height, seed) {
+    const A = 128, R = 56, pos = [], index = [];
+    for (let j = 0; j <= R; j++) {
+      const t = j / R;
+      for (let i = 0; i < A; i++) {
+        const a = i / A * Math.PI * 2, cx = Math.cos(a), cz = Math.sin(a);
+        const spur = ridged(cx*2.2 + seed, cz*2.2), n = ridged(cx*t*4.5 + seed*3, cz*t*4.5 + seed);
+        const r = radius * t * (.75 + spur*.55);
+        const y = height * (Math.pow(1 - t, 1.35) + (n - .45) * .42 * Math.sin(Math.PI * Math.min(1, t*.9 + .08)));
+        pos.push(cx*r, y - height/2, cz*r);
+      }
+    }
+    for (let j = 0; j < R; j++) for (let i = 0; i < A; i++) {
+      const a = j*A + i, b = j*A + (i+1)%A, c = a + A, d = b + A;
+      index.push(a, b, c, b, d, c);
+    }
+    return { pos, index };
+  };
+  BT.peak = function (radius, height, seed) {
+    const data = BT.peakData(radius, height, seed), g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(data.pos, 3));
+    g.setIndex(data.index); g.computeVertexNormals();
+    return g;
+  };
+  BT.peakVertex = "varying vec3 vP, vN; varying float vDepth; void main(){ vec4 w = modelMatrix * vec4(position, 1.0); vP = w.xyz; vN = normalize(mat3(modelMatrix) * normal); vec4 v = viewMatrix * w; vDepth = -v.z; gl_Position = projectionMatrix * v; }";
+  BT.peakFragment = [
+    "uniform vec3 fogColor, sunDir; uniform float fogNear, fogFar; varying vec3 vP, vN; varying float vDepth;",
+    "float h(vec3 p){ return fract(sin(dot(p, vec3(127.1,311.7,74.7)))*43758.5453); }",
+    "float n(vec3 p){ vec3 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(mix(h(i),h(i+vec3(1,0,0)),f.x), mix(h(i+vec3(0,1,0)),h(i+vec3(1,1,0)),f.x), f.y), mix(mix(h(i+vec3(0,0,1)),h(i+vec3(1,0,1)),f.x), mix(h(i+vec3(0,1,1)),h(i+vec3(1,1,1)),f.x), f.y), f.z); }",
+    "float fbm(vec3 p){ return n(p)*0.5 + n(p*2.17)*0.25 + n(p*4.3)*0.15 + n(p*9.1)*0.1; }",
+    "void main(){",
+    "  float big = fbm(vP*0.018), grain = fbm(vP*0.11), strata = n(vec3(vP.y*0.16 + big*7.0, 0.5, 0.5));",
+    "  vec3 bump = vec3(fbm(vP*0.07), fbm(vP*0.07 + 19.0), fbm(vP*0.07 + 41.0)) - 0.5;",
+    "  vec3 N = normalize(vN + bump*1.5); float flat_ = normalize(vN).y;",
+    "  vec3 rock = mix(vec3(0.24,0.21,0.21), vec3(0.62,0.54,0.48), strata*0.6 + grain*0.55 - 0.1);",
+    "  rock *= 0.75 + 0.5*smoothstep(0.3, 0.7, big);",
+    "  vec3 green = mix(vec3(0.13,0.19,0.08), vec3(0.58,0.34,0.10), smoothstep(0.42, 0.66, fbm(vP*0.035))) * (0.7 + grain*0.7);",
+    "  float wood = smoothstep(0.46, 0.66, flat_ + (big-0.5)*0.5) * (1.0 - smoothstep(110.0, 190.0, vP.y + grain*50.0));",
+    "  float snow = smoothstep(115.0, 180.0, vP.y + (big-0.5)*110.0 + (grain-0.5)*40.0) * smoothstep(0.12, 0.4, flat_ + (grain-0.5)*0.4);",
+    "  vec3 col = mix(mix(rock, green, wood), vec3(0.93,0.94,0.98), snow);",
+    "  float sun = max(dot(N, normalize(sunDir)), 0.0);",
+    "  float day = clamp(dot(fogColor, vec3(0.33))*1.35, 0.22, 1.0);",
+    "  col *= (vec3(0.34,0.36,0.52)*(0.7 + 0.3*N.y) + vec3(1.2,0.82,0.56)*sun) * day;",
+    "  float haze = smoothstep(fogNear, fogFar, vDepth) * 0.85;",
+    "  gl_FragColor = vec4(mix(col, fogColor, haze), 1.0); }"
+  ].join("\n");
+  BT.peakMaterial = () => new THREE.ShaderMaterial({ fog: true, side: THREE.DoubleSide, vertexShader: BT.peakVertex, fragmentShader: BT.peakFragment,
+    uniforms: { sunDir: { value: new THREE.Vector3(...BT.SUN) }, fogColor: { value: new THREE.Color() }, fogNear: { value: 1 }, fogFar: { value: 2 } } });
+})();
+</script>
+<script>
+// Level 4: a sunset mountain pass. Rock walls, autumn forest, waterfalls and a cable car.
+BT.maps.alpine = {
+  id: "alpine", gaps: [], ai: .98, gates: true, shortcut: true, houses: true, inland: true, noStreet: true, birds: true,
+  ground: 0x7d6a32, asphalt: "#26272c",
+  points: [[0,0],[0,-240],[70,-380],[220,-360],[260,-230],[380,-200],[430,-340],[340,-480],[430,-590],[620,-570],[680,-430],[580,-320],[660,-200],[800,-150],[780,60],[620,90],[540,-40],[420,0],[430,160],[280,230],[100,170]],
+  sun: [-.8, .28, .5], fog: 0xd9a0a0, sunColor: 0xff9a55, preview: ["#2c2f78", "#ff9a6a", "#6a4a3a"],
+  sky: [[0,"#171a4d"],[.28,"#4b4a96"],[.42,"#c96f8e"],[.49,"#ffb265"],[.52,"#8d6f82"],[1,"#3a2c2a"]],
+  build(scene, { add, mat, near, rnd }) {
+    const G = -7.3;
+    const rock = BT.texture(256, 256, c => {
+      c.fillStyle = "#9a8f89"; c.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 2600; i++) { c.fillStyle = i % 2 ? "#4a403c70" : "#d8cfc860"; c.fillRect(rnd(i)*256, rnd(i+41)*256, 2 + rnd(i+3)*12, 1 + rnd(i+7)*3); }
+    });
+    const stone = mat(0xffffff, { map: rock, normalMap: BT.bumps(3, 8), flatShading: true, side: THREE.DoubleSide, roughness: 1 });
+    // Cliffs hug one side of the road, changing sides every so often; forest takes the other.
+    const wallSide = d => Math.floor(d / 420) % 2 ? -1 : 1;
+    const layers = [[17, 0], [19, 9], [25, 17], [28, 29], [46, 33]];
+    const falls = [];
+    for (const start of [.07, .17, .42, .55, .83]) {
+      for (let d = BT.L*start; d < BT.L*start + 300; d += 20) {
+        const clear = [-10, 0, 10].every(o => [16.5, 24, 30].every(x => { const p = BT.at(d+o, wallSide(d) * x); return !near(p.x, p.z, 15); }));
+        if (clear && !(d > BT.tunnel[0] - 45 && d < BT.tunnel[1] + 45) && falls.every(o => Math.abs(o - d) > 150)) { falls.push(d); break; }
+      }
+    }
+    const pos = [], uv = [], index = [];
+    let prev = null, n = 0;
+    for (let d = 0; d <= BT.L; d += 7) {
+      const side = wallSide(d), ring = [];
+      let ok = !(d > BT.tunnel[0] - 25 && d < BT.tunnel[1] + 25);
+      for (let i = 0; i < layers.length; i++) {
+        const smooth = falls.some(f => Math.abs(f - d) < 16);
+        const x = side * (layers[i][0] + (smooth ? 0 : rnd(n*7 + i) * 4)), p = BT.at(d, x);
+        if (ok && near(p.x, p.z, 16)) ok = false;
+        ring.push([p.x, G + layers[i][1] * (smooth ? 1.15 : .6 + rnd(n + i*31)*.7), p.z, d / 22, layers[i][1] / 14]);
+      }
+      if (ok) {
+        const base = pos.length / 3;
+        for (const [x, y, z, u, v] of ring) { pos.push(x, y, z); uv.push(u, v); }
+        if (prev && prev.side === side) for (let i = 0; i < layers.length - 1; i++) index.push(prev.base+i, base+i, prev.base+i+1, base+i, base+i+1, prev.base+i+1);
+        prev = { base, side };
+      } else prev = null;
+      n++;
+    }
+    const wall = new THREE.BufferGeometry();
+    wall.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+    wall.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+    wall.setIndex(index); wall.computeVertexNormals();
+    add(wall, stone, 0, 0, 0).receiveShadow = true;
+
+    // Fir trees: three crossed cards with a needle texture, tinted green, gold or red.
+    const needles = BT.texture(256, 512, c => {
+      c.fillStyle = "#4a3426"; c.fillRect(121, 380, 14, 132);
+      for (let i = 0; i < 900; i++) {
+        const t = rnd(i), y = 14 + t*440, half = 8 + t*112 * (.65 + .35*Math.abs(Math.sin(t*26))), x = 128 + (rnd(i+5)*2 - 1)*half;
+        const light = 45 + rnd(i+9)*45 | 0;
+        c.strokeStyle = "rgb(" + (light+60) + "," + (light+90) + "," + (light+40) + ")"; c.lineWidth = 4;
+        c.beginPath(); c.moveTo(128 + (x-128)*.35, y - 10); c.lineTo(x, y + 7); c.stroke();
+      }
+    });
+    const trees = [];
+    for (let d = 0; d < BT.L; d += 6) for (const [side, from, spread] of [[-wallSide(d), 19, 30], [-wallSide(d), 50, 60], [wallSide(d), 52, 50]]) {
+      const p = BT.at(d + rnd(trees.length)*5, side * (from + rnd(trees.length + 3)*spread));
+      if (!near(p.x, p.z, 17)) trees.push([p.x, p.z, .7 + rnd(trees.length + 8)*.9]);
+    }
+    const leaf = mat(0xffffff, { map: needles, alphaTest: .4, side: THREE.DoubleSide });
+    const dummy = new THREE.Object3D(), tint = new THREE.Color(), shades = [0x8fbf7a, 0x6fa070, 0xffb03a, 0xe8652a, 0xc9d060];
+    for (let k = 0; k < 3; k++) {
+      const trees3 = new THREE.InstancedMesh(new THREE.PlaneGeometry(7, 14), leaf, trees.length);
+      trees.forEach(([x, z, size], i) => {
+        dummy.position.set(x, G + 7*size, z); dummy.rotation.y = k*Math.PI/3 + i; dummy.scale.set(size, size, size);
+        dummy.updateMatrix(); trees3.setMatrixAt(i, dummy.matrix); trees3.setColorAt(i, tint.set(shades[rnd(i + 2)*5 | 0]));
+      });
+      trees3.castShadow = true; scene.add(trees3);
+    }
+
+    // Waterfalls: a flowing sheet draped over the cliff, with mist, a pool and boulders.
+    const flow = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, uniforms: { time: { value: 0 } },
+      vertexShader: BT.waterVertex, fragmentShader: BT.waterFragment });
+    const profile = [[16.3, 0], [18.3, 10.4], [24.3, 19.6], [27.3, 33], [30, 34]];
+    const mist = [], boulder = new THREE.DodecahedronGeometry(1);
+    for (const at of falls) {
+      const side = wallSide(at), verts = [], uvs = [], faces = [], cols = 12, rows = 24;
+      for (let r = 0; r <= rows; r++) {
+        const t = r / rows * (profile.length - 1), i = Math.min(profile.length - 2, Math.floor(t)), f = t - i;
+        const x = profile[i][0] + (profile[i+1][0] - profile[i][0])*f, y = profile[i][1] + (profile[i+1][1] - profile[i][1])*f;
+        for (let c = 0; c <= cols; c++) {
+          const u = c / cols, width = 11 - r/rows*4, p = BT.at(at + (u - .5)*width, side * (x - Math.sin(u*Math.PI)*.7));
+          verts.push(p.x, G + y, p.z); uvs.push(u, r / rows);
+          if (r && c) { const k = r*(cols+1) + c; faces.push(k-cols-2, k-cols-1, k-1, k-cols-1, k, k-1); }
+        }
+      }
+      const sheet = new THREE.BufferGeometry();
+      sheet.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+      sheet.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+      sheet.setIndex(faces); add(sheet, flow, 0, 0, 0);
+      const p = BT.at(at, side * 16);
+      add(new THREE.CircleGeometry(5.5, 28), mat(0x1f7f9c, { roughness: .05, metalness: .7, normalMap: BT.waves(2) }), p.x, G + .12, p.z).rotation.x = -Math.PI/2;
+      for (let i = 0; i < 11; i++) {
+        const q = BT.at(at + (i - 5)*1.3, side * (15.4 + rnd(i + at)*2.4)), size = .5 + rnd(i + at + 4) * (i % 4 ? .7 : 1.6);
+        const stoneMesh = add(boulder, stone, q.x, G + size*.4, q.z);
+        stoneMesh.scale.set(size, size*.7, size); stoneMesh.rotation.set(rnd(i)*3, rnd(i+1)*3, 0);
+      }
+      for (let i = 0; i < 10; i++) {
+        const q = BT.at(at + (rnd(i + at) - .5)*10, side * (15.5 + rnd(i)*2)), puff = new THREE.Group();
+        puff.position.set(q.x, G + 1 + rnd(i+2)*2, q.z); scene.add(puff);
+        BT.glow(0x8fb8d0, 5 + rnd(i+3)*4, 0, 0, 0, puff);
+        mist.push(puff);
+      }
+    }
+
+    // Natural rock arches over the road.
+    for (const d of [BT.L*.3, BT.L*.68]) {
+      const p = BT.at(d, 0);
+      add(new THREE.TorusGeometry(19, 3.6, 7, 22, Math.PI), stone, p.x, G, p.z).rotation.y = p.yaw;
+    }
+    // Log cabins in clearings.
+    const wood = mat(0x7a4a2a), roof = mat(0x3a2622), glow = new THREE.MeshBasicMaterial({ color: 0xffd27a });
+    for (let i = 0, made = 0; i < 400 && made < 14; i++) {
+      const p = BT.at(rnd(i+70)*BT.L, -wallSide(rnd(i+70)*BT.L) * (30 + rnd(i)*20));
+      if (near(p.x, p.z, 26)) continue;
+      made++;
+      add(new THREE.BoxGeometry(11, 6, 9), wood, p.x, G + 3, p.z).rotation.y = p.yaw;
+      const top = add(new THREE.ConeGeometry(9.2, 5.5, 4), roof, p.x, G + 8.7, p.z); top.rotation.y = p.yaw + Math.PI/4;
+      add(new THREE.BoxGeometry(11.3, 1.6, 2), glow, p.x, G + 3.2, p.z).rotation.y = p.yaw;
+    }
+    // Cable car strung across the pass.
+    const steel = mat(0x9aa4ad, { metalness: .8, roughness: .35 }), red = mat(0xd8232f, { metalness: .4, roughness: .4 });
+    for (const x of [-60, 860]) add(new THREE.CylinderGeometry(2, 4, 90, 8), steel, x, G + 45, -120);
+    add(new THREE.BoxGeometry(920, .35, .35), steel, 400, G + 88, -120);
+    const cabins = [0, 1, 2].map(() => { const g = new THREE.Group(); const body = new THREE.Mesh(new THREE.BoxGeometry(9, 7, 6), red), arm = new THREE.Mesh(new THREE.BoxGeometry(.5, 6, .5), steel); arm.position.y = 6.5; g.add(body, arm); scene.add(g); return g; });
+    const base = BT.animate;
+    BT.animate = t => { base(t); flow.uniforms.time.value = t;
+      mist.forEach((m, i) => { const k = (t*.5 + i*.37) % 1; m.scale.setScalar(.6 + k*.9); m.position.y = G + .8 + k*4; }); cabins.forEach((c, i) => c.position.set(-40 + ((t*14 + i*300) % 880), G + 78, -120)); };
+
+    const cliffs = BT.peakMaterial();
+    const slopes = [], rocks = [];
+    for (let i = 0; i < 18; i++) {
+      const a = i / 18 * Math.PI * 2, radius = 230 + rnd(i)*120, height = 260 + rnd(i+5)*230;
+      const x = 390 + Math.cos(a)*(760 + rnd(i+1)*120), z = -180 + Math.sin(a)*(700 + rnd(i+2)*120);
+      const shape = BT.peak(radius, height, i*3), p = shape.attributes.position;
+      add(shape, cliffs, x, 80, z);
+      for (let k = 0; k < p.count; k += 11) {
+        const up = p.getY(k) / height + .5, spot = [x + p.getX(k) + (rnd(k+i)-.5)*14, 80 + p.getY(k) - 2, z + p.getZ(k) + (rnd(k+i+9)-.5)*14];
+        // Only the slopes that face the track need dressing.
+        if (p.getX(k)*(390 - x) + p.getZ(k)*(-180 - z) < 0) continue;
+        if (up < .62 && rnd(k*3 + i) > up) slopes.push(spot);
+        else if (up < .75 && rnd(k + i*7) > .8) rocks.push(spot);
+      }
+    }
+    for (let k = 0; k < 2; k++) {
+      const forest = new THREE.InstancedMesh(new THREE.PlaneGeometry(13, 24), leaf, slopes.length);
+      slopes.forEach(([x, y, z], i) => {
+        const size = .7 + rnd(i)*.8;
+        dummy.position.set(x, y + 9*size, z); dummy.rotation.y = k*Math.PI/2 + i; dummy.scale.set(size, size, size);
+        dummy.updateMatrix(); forest.setMatrixAt(i, dummy.matrix); forest.setColorAt(i, tint.set(shades[rnd(i + 6)*5 | 0]));
+      });
+      scene.add(forest);
+    }
+    const crags = new THREE.InstancedMesh(boulder, stone, rocks.length);
+    rocks.forEach(([x, y, z], i) => {
+      const size = 5 + rnd(i)*11;
+      dummy.position.set(x, y, z); dummy.rotation.set(rnd(i+1)*3, rnd(i+2)*3, 0); dummy.scale.set(size, size*1.3, size);
+      dummy.updateMatrix(); crags.setMatrixAt(i, dummy.matrix);
+    });
+    scene.add(crags);
+  }
+};
+BT.waterVertex = "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }";
+BT.waterFragment = "varying vec2 vUv; uniform float time; float h(vec2 p){ return fract(sin(dot(p, vec2(127.1,311.7)))*43758.5453); } float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f); return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); } void main(){ float a = n(vec2(vUv.x*14.0, vUv.y*5.0 + time*3.0)); float b = n(vec2(vUv.x*31.0 + 4.0, vUv.y*11.0 + time*5.5)); float c = n(vec2(vUv.x*65.0, vUv.y*30.0 + time*8.0)); float streak = a*0.5 + b*0.33 + c*0.17; float edge = smoothstep(0.0, 0.22, vUv.x + (b-0.5)*0.18) * smoothstep(0.0, 0.22, 1.0 - vUv.x + (a-0.5)*0.18); float foam = smoothstep(0.22, 0.0, vUv.y) + smoothstep(0.9, 1.0, vUv.y)*0.4; vec3 col = mix(vec3(0.16,0.42,0.55), vec3(0.95,0.98,1.0), clamp(smoothstep(0.38, 0.72, streak) + foam, 0.0, 1.0)); float alpha = edge * clamp(0.45 + streak*0.7 + foam, 0.0, 0.95) * smoothstep(1.0, 0.93, vUv.y); gl_FragColor = vec4(col, alpha); }";
+</script>
+<script>
 // Level list and saved progress. A level becomes playable once it has a map.
 BT.levels = ["Coastal Sunrise","Green Valley","Desert Run","Mountain Highway","Downtown Rush","Ocean Bridge","Canyon Drift","Neon City","Frozen Peaks","Broken Bridges","Volcano Circuit","Midnight Express","Sky Highway","Deadly Canyon","Final Rush"]
   .map((name, i) => ({ n: i + 1, name, tier: ["Beginner","Easy","Medium","Hard","Extreme"][i / 3 | 0] }));
 Object.assign(BT.levels[0], { map: "coast", limit: 190 });
 Object.assign(BT.levels[1], { map: "valley", limit: 200 });
 Object.assign(BT.levels[2], { map: "desert", limit: 210 });
+Object.assign(BT.levels[3], { map: "alpine", limit: 230 });
 BT.progress = {};
 try { BT.progress = JSON.parse(localStorage.getItem("bt-progress")) || {}; } catch (e) {}
 BT.unlocked = n => n === 1 || !!BT.progress[n - 1];
@@ -962,7 +1217,7 @@ BT.buildWorld = function (scene) {
   };
   const wall = mat(0xe9edf2, { side: THREE.DoubleSide }), stripe = mat(0xff2438);
   BT.buildRoad(scene, mat, add);
-  BT.street(scene);
+  if (!BT.theme.noStreet) BT.street(scene);
   // Everything else is modelled 7.3 m down, so lift it to road level.
   const up = new THREE.Group(); up.position.y = 7.15; scene.add(up); scene = up;
 
@@ -983,7 +1238,7 @@ BT.buildWorld = function (scene) {
   }
   const near = (x, z, r) => (BT.fork && BT.fork.samples.some((p, i) => i%6 === 0 && Math.hypot(p[0]-x, p[1]-z) < r - 4)) || BT.samples.some((p, i) => i%6 === 0 && Math.hypot(p[0]-x, p[1]-z) < r);
   const rnd = i => Math.abs(Math.sin(i*127.1)*43758.5453) % 1;
-  if (BT.theme.build) { BT.theme.build(scene, { add, mat, near, rnd }); return; }
+  if (BT.theme.build) { try { BT.theme.build(scene, { add, mat, near, rnd }); } catch (e) { console.error("Scenery failed", e); } return; }
   try { BT.scenery(scene, near, rnd); } catch (e) { console.error("Scenery failed", e); }
 
   const rock = BT.texture(256, 256, c => {
@@ -1195,7 +1450,7 @@ BT.buildCar = function (spec) {
 // Four-wheel vehicle physics at a fixed 120 Hz. Mass is 1, so force = acceleration.
 // s.x, s.d, s.vx, s.vz and s.h are measured relative to the road.
 (function () {
-  const G = 15, AXLE = 1.45, TRACK = 1, CG = .5, K = 90, DAMP = 8, MU = 1.7;
+  const G = 15, AXLE = 1.45, TRACK = 1, CG = .5, K = 90, DAMP = 8, MU = 2.15;
   const WHEELS = [[AXLE,-TRACK],[AXLE,TRACK],[-AXLE,-TRACK],[-AXLE,TRACK]];  // [forward, right]
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -1203,18 +1458,18 @@ BT.buildCar = function (spec) {
     let fx = -Math.sin(s.h), fz = -Math.cos(s.h), rx = -fz, rz = fx;
     let v = s.vx*fx + s.vz*fz, side = s.vx*rx + s.vz*rz;
     // Steering moves gradually; the lock shrinks with speed; a little countersteer assist.
-    const lock = Math.min(.55, 75 / (v*v + 1) + .045) * spec.turn / 1.5;
+    const lock = Math.min(.7, 140 / (v*v + 1) + .095) * spec.turn / 1.5;
     const assist = c.hand || Math.abs(v) < 8 ? 0 : clamp(Math.atan2(side, Math.abs(v)), -.3, .3) * .6;
     let target = c.steer * lock - assist;
     // Steering assist: follow the bends, and steer only to move across the road.
     if (BT.assist && !c.hand && v > 4) {
-      const look = 6 + v*.3, curve = BT.bend(s.d, s.d + look) / look, angle = clamp(7 / v, .1, .4);
+      const look = 6 + v*.3, curve = BT.bend(s.d, s.d + look) / look, angle = clamp(15 / v, .25, .7);
       // With no input, drift gently back toward the middle of the road.
       const goal = c.steer ? c.steer*angle : clamp(s.x*(Math.abs(s.x) > 10 ? .06 : .03), -.3, .3);
       const travel = s.h - Math.atan2(side, v);
-      target = clamp(2*AXLE*curve + 1.6*(goal - travel) - .12*(s.r - v*curve), -.45, .45);
+      target = clamp(2*AXLE*curve + 3.2*(goal - travel) - .12*(s.r - v*curve), -.55, .55);
     }
-    const rate = (BT.assist ? 3 : c.steer ? 1.8 : 3.5) * dt;
+    const rate = (BT.assist ? 8 : c.steer ? 4.8 : 7) * dt;
     s.delta += clamp(target - s.delta, -rate, rate);
 
     let drive = 0, brake = 0;
@@ -1269,7 +1524,7 @@ BT.buildCar = function (spec) {
     const drag = v * (s.air ? .005 : c.gas || c.brake ? .02 : .12);
     s.vx += (fx*(aF - drag) + rx*aR) * dt; s.vz += (fz*(aF - drag) + rz*aR) * dt;
     if (!s.air && BT.lift) s.vz += (BT.lift(s.d + 2) - BT.lift(s.d - 2)) / 4 * G * dt;
-    s.r += yaw / 2.3 * dt; s.r *= Math.exp(-(s.air || c.hand ? .2 : .8) * dt);
+    s.r += yaw / 1.7 * dt; s.r *= Math.exp(-(s.air || c.hand ? .2 : .8) * dt);
     // Keeps a slide catchable: past about 30 degrees the car is nudged back.
     const beta = v > 8 ? Math.atan2(side, v) : 0;
     if (Math.abs(beta) > .5) s.r -= (beta - Math.sign(beta)*.5) * 30 * dt;
@@ -1883,6 +2138,77 @@ BT.audio = {
 };
 </script>
 <script>
+// The 3D garage set behind the menus.
+BT.buildLobby = function (scene) {
+  const rnd = i => Math.abs(Math.sin(i*127.1)*43758.5453) % 1;
+  const std = o => new THREE.MeshStandardMaterial(o);
+  const add = (geo, m, x = 0, y = 0, z = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); scene.add(o); return o; };
+  const grit = (c, w, h, n) => { for (let i = 0; i < n; i++) { c.fillStyle = i % 2 ? "#ffffff0d" : "#00000045"; c.fillRect(rnd(i)*w, rnd(i+77)*h, 1 + rnd(i+3)*3, 1 + rnd(i+9)*3); } };
+
+  // Riveted steel wall with hazard stripes, red light strips and the game's name.
+  const wall = BT.texture(2048, 512, (c, w, h) => {
+    c.fillStyle = "#17141a"; c.fillRect(0, 0, w, h); grit(c, w, h, 9000);
+    for (let x = 0; x < w; x += 256) {
+      const g = c.createLinearGradient(x, 0, x + 256, 0); g.addColorStop(0, "#ffffff14"); g.addColorStop(.5, "#0000"); g.addColorStop(1, "#0008");
+      c.fillStyle = g; c.fillRect(x, 0, 256, h); c.fillStyle = "#050406"; c.fillRect(x, 0, 6, h);
+      c.fillStyle = "#8d8791"; for (let y = 24; y < h; y += 58) for (const dx of [18, 236]) { c.beginPath(); c.arc(x + dx, y, 5, 0, 7); c.fill(); }
+      c.shadowColor = "#ff1f35"; c.shadowBlur = 30; c.fillStyle = "#ff3b4d"; c.fillRect(x + 122, 60, 10, 240); c.shadowBlur = 0;
+    }
+    c.fillStyle = "#d9a400"; c.fillRect(0, h - 70, w, 44); c.fillStyle = "#111";
+    for (let x = -60; x < w; x += 60) { c.beginPath(); c.moveTo(x, h-26); c.lineTo(x+30, h-26); c.lineTo(x+74, h-70); c.lineTo(x+44, h-70); c.fill(); }
+    c.textAlign = "center"; c.font = "italic 900 110px sans-serif"; c.fillStyle = "#fff"; c.shadowColor = "#ff1f35"; c.shadowBlur = 40;
+    for (const x of [512, 1536]) { c.fillText("BROKEN TRACKS", x, 190); c.font = "italic 800 44px sans-serif"; c.fillText("RACE  •  DRIFT  •  SURVIVE", x, 260); c.font = "italic 900 110px sans-serif"; }
+  });
+  add(new THREE.CylinderGeometry(17, 17, 9, 64, 1, true), std({ map: wall, emissive: 0xffffff, emissiveMap: wall, emissiveIntensity: .35, roughness: .5, metalness: .5, side: THREE.BackSide }), 0, 4);
+
+  // Painted concrete, slightly see-through so the car's reflection shows.
+  const concrete = BT.texture(1024, 1024, (c, w) => {
+    c.fillStyle = "#1a171c"; c.fillRect(0, 0, w, w); grit(c, w, w, 26000);
+    c.strokeStyle = "#e8e4ea55"; c.lineWidth = 7; for (const r of [70, 120]) { c.beginPath(); c.arc(512, 512, r, 0, 7); c.stroke(); }
+    c.strokeStyle = "#ff1f3590"; c.lineWidth = 12; for (let i = 0; i < 8; i++) { c.beginPath(); c.arc(512, 512, 170, i*.785, i*.785 + .45); c.stroke(); }
+    c.strokeStyle = "#00000080"; c.lineWidth = 3; for (let i = 0; i <= w; i += 64) { c.beginPath(); c.moveTo(i, 0); c.lineTo(i, w); c.moveTo(0, i); c.lineTo(w, i); c.stroke(); }
+  });
+  add(new THREE.CircleGeometry(17, 72), std({ map: concrete, normalMap: BT.bumps(10, 2), metalness: .65, roughness: .18, transparent: true, opacity: .8 }), 0, -.02).rotation.x = -Math.PI/2;
+
+  // Overhead lighting rig.
+  const steel = std({ color: 0x3a3840, metalness: .9, roughness: .35 }), lamp = new THREE.MeshBasicMaterial({ color: 0xffe8e4, toneMapped: false });
+  for (const y of [5.6, 6]) add(new THREE.TorusGeometry(6, .09, 8, 72), steel, 0, y).rotation.x = Math.PI/2;
+  const fade = BT.texture(32, 256, c => { const g = c.createLinearGradient(0, 0, 0, 256); g.addColorStop(0, "#ffffff"); g.addColorStop(1, "#000000"); c.fillStyle = g; c.fillRect(0, 0, 32, 256); });
+  const beams = [0, 1, 2, 3, 4, 5].map(i => {
+    const a = i * Math.PI / 3, x = Math.sin(a)*6, z = Math.cos(a)*6;
+    add(new THREE.BoxGeometry(.7, .22, .4), lamp, x, 5.5, z).rotation.y = a;
+    const geo = new THREE.ConeGeometry(1.5, 6.4, 24, 1, true); geo.translate(0, -3.2, 0);
+    return add(geo, new THREE.MeshBasicMaterial({ color: i % 2 ? 0xff2a40 : 0xffc9c0, map: fade, transparent: true, opacity: .09, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }), x, 5.5, z);
+  });
+
+  // Tyre stacks and fuel drums around the edge.
+  const rubber = std({ color: 0x0e0e10, roughness: .9 });
+  const label = BT.texture(256, 128, c => { c.fillStyle = "#a80f1f"; c.fillRect(0, 0, 256, 128); grit(c, 256, 128, 900); c.fillStyle = "#eee"; c.fillRect(0, 26, 256, 8); c.fillRect(0, 96, 256, 8); c.font = "italic 900 34px sans-serif"; c.fillText("NITRO", 20, 76); c.fillText("RCD", 160, 76); });
+  const drum = std({ map: label, metalness: .7, roughness: .35 });
+  for (let i = 0; i < 10; i++) {
+    const a = i*.628 + .3, x = Math.sin(a)*11, z = Math.cos(a)*11;
+    if (i % 2) for (let k = 0; k < 3 + i % 3; k++) add(new THREE.TorusGeometry(.62, .27, 12, 28), rubber, x, .27 + k*.52, z).rotation.x = Math.PI/2;
+    else for (const dx of [0, 1.25]) add(new THREE.CylinderGeometry(.55, .55, 1.6, 24), drum, x + dx, .8, z + dx*.4);
+  }
+
+  // Rising embers and low smoke.
+  const count = 260, data = new Float32Array(count*3);
+  for (let i = 0; i < count; i++) data.set([(rnd(i)-.5)*22, rnd(i+1)*6, (rnd(i+2)-.5)*22], i*3);
+  const geo = new THREE.BufferGeometry(), points = new THREE.BufferAttribute(data, 3);
+  geo.setAttribute("position", points);
+  const embers = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xff6a3c, size: .05, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+  embers.frustumCulled = false; scene.add(embers);
+  const smoke = [0, 1, 2, 3, 4, 5, 6].map(i => { const g = new THREE.Group(); scene.add(g); BT.glow(0x3a0a12, 7, 0, 0, 0, g); return g; });
+
+  return (time, dt) => {
+    beams.forEach((b, i) => { b.rotation.z = Math.sin(time*.6 + i*1.7)*.22; b.rotation.x = Math.cos(time*.45 + i)*.18; });
+    for (let i = 0; i < count; i++) { data[i*3+1] += dt * (.25 + rnd(i+5)*.5); data[i*3] += Math.sin(time + i)*dt*.12; if (data[i*3+1] > 6) data[i*3+1] = 0; }
+    points.needsUpdate = true;
+    smoke.forEach((g, i) => { const a = time*.07 + i*.9; g.position.set(Math.sin(a)*8, .6 + Math.sin(time*.3 + i)*.3, Math.cos(a)*8); });
+  };
+};
+</script>
+<script>
 // Menu screens and the red 3D showroom behind them.
 BT.buildMenu = function (api) {
   const { renderer, $ } = api;
@@ -1897,26 +2223,28 @@ BT.buildMenu = function (api) {
   studio.mapping = THREE.EquirectangularReflectionMapping;
   scene.environment = studio;
   scene.background = new THREE.Color(0x10030a);
-  scene.fog = new THREE.Fog(0x10030a, 14, 40);
+  scene.fog = new THREE.Fog(0x10030a, 18, 52);
   const add = (geo, m, y = 0) => { const o = new THREE.Mesh(geo, m); o.position.y = y; scene.add(o); return o; };
   const neon = new THREE.MeshBasicMaterial({ color: 0xff1f35, toneMapped: false });
-  add(new THREE.CylinderGeometry(30, 30, .2, 64), new THREE.MeshStandardMaterial({ color: 0x14080c, metalness: .9, roughness: .25 }), -.4);
-  add(new THREE.CylinderGeometry(3.4, 3.6, .3, 64), new THREE.MeshStandardMaterial({ color: 0x23161b, metalness: 1, roughness: .3 }), -.16);
+  add(new THREE.CylinderGeometry(3.4, 3.7, .24, 64), new THREE.MeshStandardMaterial({ color: 0x2a1a20, metalness: 1, roughness: .2, transparent: true, opacity: .72 }), -.14);
+  let set = () => {};
+  try { set = BT.buildLobby(scene); } catch (e) { console.error("Lobby set failed", e); }
   const rings = [3.5, 4.6, 6.2].map((radius, i) => { const r = add(new THREE.TorusGeometry(radius, .035, 8, 96, i ? Math.PI * 1.6 : Math.PI * 2), neon, .01 - i*.25); r.rotation.x = -Math.PI/2; return r; });
-  for (let i = 0; i < 18; i++) {
-    const a = i / 18 * Math.PI * 2, bar = add(new THREE.BoxGeometry(.12, 7, .12), neon, 3);
-    bar.position.x = Math.sin(a) * 14; bar.position.z = Math.cos(a) * 14;
-  }
   const light = (color, power, x, y, z) => { const l = new THREE.PointLight(color, power, 40, 1); l.position.set(x, y, z); scene.add(l); };
   light(0xffffff, 18, 3, 6, 4); light(0xff1f35, 30, -6, 2, -3); light(0xff5a3c, 16, 6, 1.5, -5);
 
   const turntable = new THREE.Group(); scene.add(turntable);
-  let car, screen = "home", spin = .7, velocity = .25, dragX = null, time = 0, swap = 1;
+  let mirror, car, screen = "home", spin = .7, velocity = .25, dragX = null, time = 0, swap = 1;
   function showCar() {
     if (car) turntable.remove(car);
     const model = BT.buildCar(BT.cars[api.pick()]);
     model.flames.forEach(f => f.visible = false);
     car = model.car; turntable.add(car); swap = 0;
+    // A mirrored copy under the floor gives the wet-look reflection.
+    if (mirror) turntable.remove(mirror);
+    const copy = BT.buildCar(BT.cars[api.pick()]);
+    copy.flames.forEach(f => f.visible = false);
+    mirror = copy.car; mirror.scale.y = -1; turntable.add(mirror);
     const c = BT.cars[api.pick()];
     $("carName").textContent = c.name;
     $("car").textContent = "▶";
@@ -1929,6 +2257,10 @@ BT.buildMenu = function (api) {
     $("setSound").textContent = "Effects: " + (BT.audio.soundOn ? "on" : "off");
     $("music").textContent = "Music: " + (BT.audio.musicOn ? "on" : "off");
     $("setAssist").textContent = "Steering assist: " + (BT.assist ? "on" : "off");
+    $("cardCar").textContent = BT.cars[api.pick()].name;
+    const done = Object.values(BT.progress);
+    $("cardStars").textContent = "★ " + done.reduce((n, p) => n + p.stars, 0) + "/45";
+    $("cardDone").textContent = Math.round(done.length / 15 * 100) + "% complete";
   };
   const open = name => {
     screen = name;
@@ -1987,14 +2319,14 @@ BT.buildMenu = function (api) {
   $("levelPlay").onclick = () => api.playLevel(chosen);
   showCar(); open("home");
 
-  const views = { levels: [11, 5, .9], home: [8.2, 2.3, .55], garage: [7, 1.7, 1.25], mode: [9.5, 4.6, .2], settings: [8, 2.4, 2.5] };
-  const eye = { far: 8.2, high: 2.3, angle: .55 };
+  const views = { levels: [11, 4.2, .9], home: [7.6, 1.7, .65], garage: [6.6, 1.3, 1.3], mode: [9.5, 4.6, .2], settings: [8, 2.4, 2.5] };
+  const eye = { far: 15, high: 5.5, angle: -1.2 };   // opening camera swoop
   return {
     open, showCar, preview,
     render(dt) {
       time += dt; swap = Math.min(1, swap + dt * 3);
       if (dragX === null) { velocity += (.25 - velocity) * Math.min(1, dt * 1.5); spin += velocity * dt; }
-      turntable.rotation.y = spin;
+      turntable.rotation.y = spin; set(time, dt);
       if (car) { car.position.y = (1 - swap) * 1.2; car.scale.setScalar(.85 + swap * .15); }
       rings.forEach((r, i) => r.rotation.z = time * (i ? (i === 1 ? .35 : -.2) : 0));
       const [far, high, angle] = views[screen], k = 1 - Math.exp(-4 * dt), w = BT.view().w, h = BT.view().h;
@@ -2003,7 +2335,8 @@ BT.buildMenu = function (api) {
       camera.aspect = w / h;
       camera.fov = w > h ? 38 : 58;
       camera.setViewOffset(w, h, w > h ? -w * .17 : 0, w > h ? 0 : h * .2, w, h);
-      camera.position.set(Math.sin(eye.angle) * eye.far, eye.high, Math.cos(eye.angle) * eye.far);
+      const drift = Math.sin(time*.23) * .12, reach = eye.far + Math.sin(time*.31) * .25;
+      camera.position.set(Math.sin(eye.angle + drift) * reach, eye.high, Math.cos(eye.angle + drift) * reach);
       camera.lookAt(0, .6, 0);
       renderer.render(scene, camera);
     }
